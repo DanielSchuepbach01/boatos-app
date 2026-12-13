@@ -7,14 +7,14 @@ android {
         minSdk 24
         targetSdk 34
         versionCode (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
-        versionName '1.0.' + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
+        versionName('1.0.' + (System.getenv('GITHUB_RUN_NUMBER') ?: '0'))
     }
     signingConfigs {
         release {
             storeFile file('boatos.jks')
-            storePassword System.getenv('KS_PASS') ?: 'boatos-moyo'
+            storePassword(System.getenv('KS_PASS') ?: 'boatos-moyo')
             keyAlias 'boatos'
-            keyPassword System.getenv('KS_PASS') ?: 'boatos-moyo'
+            keyPassword(System.getenv('KS_PASS') ?: 'boatos-moyo')
         }
     }
     buildTypes { release { minifyEnabled false; signingConfig signingConfigs.release } }

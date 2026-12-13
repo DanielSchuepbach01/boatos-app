@@ -1,0 +1,23 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'ch.boatos.app'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'ch.boatos.app'
+        minSdk 24
+        targetSdk 34
+        versionCode (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+        versionName '1.0.' + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
+    }
+    signingConfigs {
+        release {
+            storeFile file('boatos.jks')
+            storePassword System.getenv('KS_PASS') ?: 'boatos-moyo'
+            keyAlias 'boatos'
+            keyPassword System.getenv('KS_PASS') ?: 'boatos-moyo'
+        }
+    }
+    buildTypes { release { minifyEnabled false; signingConfig signingConfigs.release } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+    lint { abortOnError false; checkReleaseBuilds false }
+}

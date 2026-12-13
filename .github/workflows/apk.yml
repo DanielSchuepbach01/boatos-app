@@ -1,0 +1,31 @@
+name: APK bauen
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.9' }
+      - name: Signierschlüssel
+        run: |
+          if [ ! -f app/boatos.jks ]; then
+            keytool -genkeypair -v -keystore app/boatos.jks -alias boatos -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass boatos-moyo -keypass boatos-moyo -dname "CN=BoatOS, O=Daniel, C=CH"
+          fi
+      - name: Bauen
+        run: gradle :app:assembleRelease --no-daemon
+      - run: cp app/build/outputs/apk/release/app-release.apk BoatOS.apk
+      - uses: actions/upload-artifact@v4
+        with: { name: BoatOS-APK, path: BoatOS.apk }
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: BoatOS 1.0.${{ github.run_number }}
+          files: BoatOS.apk

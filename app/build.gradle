@@ -12,12 +12,13 @@ android {
     signingConfigs {
         release {
             storeFile file('boatos.jks')
-            storePassword = (System.getenv('KS_PASS') ?: 'boatos-moyo')
+            storePassword = System.getenv('KS_PASS')
             keyAlias 'boatos'
-            keyPassword = (System.getenv('KS_PASS') ?: 'boatos-moyo')
+            keyPassword = System.getenv('KS_PASS')
         }
     }
     buildTypes { release { minifyEnabled false; signingConfig signingConfigs.release } }
     compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+    buildFeatures { buildConfig true }
     lint { abortOnError false; checkReleaseBuilds false }
 }

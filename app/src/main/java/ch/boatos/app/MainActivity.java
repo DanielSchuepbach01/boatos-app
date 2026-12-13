@@ -1,6 +1,16 @@
 package ch.boatos.app;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.PendingIntent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInstaller;
+import android.provider.Settings;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.net.Uri;
@@ -21,6 +31,9 @@ import java.util.ArrayList;
 public class MainActivity extends Activity {
     static final String START = "https://claude.ai/artifact/3jZjyjCcHZVDMXgSR1TRcw";
     static final int REQ_FILE = 41;
+    static final String RELEASES = "https://api.github.com/repos/DanielSchuepbach01/boatos-app/releases/latest";
+    static final String ACTION_INSTALL = "ch.boatos.app.INSTALL";
+    String pendingApk;
     WebView web;
     ValueCallback<Uri[]> pending;
     Uri cameraUri;
@@ -69,6 +82,105 @@ public class MainActivity extends Activity {
             }
         });
         if (b != null) web.restoreState(b); else web.loadUrl(START);
+        checkUpdate(false);
+    }
+
+    // ---------- Updates über GitHub-Releases ----------
+    void checkUpdate(final boolean manual) {
+        final SharedPreferences sp = getSharedPreferences("boatos", MODE_PRIVATE);
+        if (!manual && System.currentTimeMillis() - sp.getLong("lastCheck", 0) < 6L * 3600 * 1000) return;
+        sp.edit().putLong("lastCheck", System.currentTimeMillis()).apply();
+        new Thread(() -> {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(RELEASES).openConnection();
+                c.setRequestProperty("Accept", "application/vnd.github+json");
+                c.setRequestProperty("User-Agent", "BoatOS-App");
+                c.setConnectTimeout(10000); c.setReadTimeout(15000);
+                if (c.getResponseCode() != 200) return;
+                JSONObject rel = new JSONObject(read(c.getInputStream()));
+                String tag = rel.optString("tag_name", "");
+                int latest = Integer.parseInt(tag.substring(tag.lastIndexOf('.') + 1));
+                String apk = null;
+                JSONArray as = rel.optJSONArray("assets");
+                for (int i = 0; as != null && i < as.length(); i++) {
+                    JSONObject a = as.getJSONObject(i);
+                    if (a.optString("name").endsWith(".apk")) apk = a.optString("browser_download_url");
+                }
+                final String url = apk;
+                final String name = tag.replace("v", "");
+                if (latest > BuildConfig.VERSION_CODE && url != null) {
+                    runOnUiThread(() -> new AlertDialog.Builder(this)
+                        .setTitle("Update verfügbar")
+                        .setMessage("BoatOS " + name + " ist bereit (installiert: " + BuildConfig.VERSION_NAME + "). Jetzt installieren? Deine Daten bleiben erhalten.")
+                        .setPositiveButton("Installieren", (d, w) -> install(url))
+                        .setNegativeButton("Später", null).show());
+                } else if (manual) {
+                    runOnUiThread(() -> Toast.makeText(this, "BoatOS ist aktuell (" + BuildConfig.VERSION_NAME + ")", Toast.LENGTH_SHORT).show());
+                }
+            } catch (Exception e) { }
+        }).start();
+    }
+
+    static String read(InputStream in) throws java.io.IOException {
+        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[8192]; int n;
+        while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+        in.close();
+        return bo.toString("UTF-8");
+    }
+
+    void install(final String url) {
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            pendingApk = url;
+            Toast.makeText(this, "Bitte «Apps installieren erlauben» für BoatOS einschalten und zurückkehren", Toast.LENGTH_LONG).show();
+            startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+            return;
+        }
+        Toast.makeText(this, "Update wird geladen …", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+                c.setRequestProperty("User-Agent", "BoatOS-App");
+                c.setInstanceFollowRedirects(true);
+                PackageInstaller pi = getPackageManager().getPackageInstaller();
+                PackageInstaller.SessionParams sp = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+                int id = pi.createSession(sp);
+                PackageInstaller.Session s = pi.openSession(id);
+                OutputStream out = s.openWrite("boatos.apk", 0, -1);
+                InputStream in = c.getInputStream();
+                byte[] buf = new byte[65536]; int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                in.close();
+                s.fsync(out);
+                out.close();
+                Intent cb = new Intent(this, MainActivity.class).setAction(ACTION_INSTALL);
+                int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+                s.commit(PendingIntent.getActivity(this, 7, cb, flags).getIntentSender());
+                s.close();
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "Update fehlgeschlagen: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    @Override protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        if (!ACTION_INSTALL.equals(i.getAction())) return;
+        int st = i.getIntExtra(PackageInstaller.EXTRA_STATUS, -999);
+        if (st == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            Intent confirm = (Intent) i.getParcelableExtra(Intent.EXTRA_INTENT);
+            if (confirm != null) startActivity(confirm);
+        } else if (st != PackageInstaller.STATUS_SUCCESS) {
+            String m = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+            Toast.makeText(this, "Update nicht installiert" + (m != null ? ": " + m : ""), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (pendingApk != null && (Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls())) {
+            String u = pendingApk; pendingApk = null; install(u);
+        } else checkUpdate(false);
     }
 
     boolean openChooser(WebChromeClient.FileChooserParams p) {

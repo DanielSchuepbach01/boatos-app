@@ -14,12 +14,14 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
       - name: Signierschlüssel
+        env:
+          KS_PASS: ${{ secrets.KS_PASS }}
         run: |
-          if [ ! -f app/boatos.jks ]; then
-            keytool -genkeypair -v -keystore app/boatos.jks -alias boatos -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass boatos-moyo -keypass boatos-moyo -dname "CN=BoatOS, O=Daniel, C=CH"
-          fi
+          if [ -z "$KS_PASS" ]; then echo "::error::Secret KS_PASS fehlt (Settings > Secrets and variables > Actions)"; exit 1; fi
+          printf %s "$KS_PASS" > /tmp/p && openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in app/boatos.jks.enc -out app/boatos.jks -pass file:/tmp/p && rm /tmp/p
       - name: Bauen
+        env:
+          KS_PASS: ${{ secrets.KS_PASS }}
         run: gradle :app:assembleRelease --no-daemon
       - run: cp app/build/outputs/apk/release/app-release.apk BoatOS.apk
       - uses: actions/upload-artifact@v4

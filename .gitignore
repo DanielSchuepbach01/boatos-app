@@ -1,3 +1,4 @@
 build/
 .gradle/
 *.apk
+app/boatos.jks
